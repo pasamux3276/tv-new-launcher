@@ -46,11 +46,16 @@ import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONObject;
+
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -67,6 +72,8 @@ public class MainActivity extends Activity {
     private static final int KIND_PILL = 0, KIND_DOCK = 1, KIND_GRID = 2, COLS = 4;
     private static final String MIRACAST_PKG = "com.mediatek.androidbox";
     private static final String LIVETV_PKG = "com.mediatek.wwtv.tvcenter";
+    private static final String CITY = "Siegen";
+    private static final double LAT = 50.8748, LON = 8.0243;
 
     /** One focusable thing on screen. */
     static final class Item {
@@ -96,6 +103,9 @@ public class MainActivity extends Activity {
     private DropdownView dropdown;
     private TextView clockView, dateView, greetView, dockLabel;
     private PillView pillInputs, pillWifi, pillSettings;
+    private WeatherView weatherView;
+    private float dockW;
+    private volatile boolean fetching;
     private Item itInputs, itWifi, itSettings;
 
     private final List<Item> pills = new ArrayList<>();
@@ -164,6 +174,7 @@ public class MainActivity extends Activity {
         registerReceiver(netRx, nf);
         refreshClock();
         refreshWifi();
+        fetchWeather(false);
     }
 
     @Override
@@ -258,7 +269,7 @@ public class MainActivity extends Activity {
         Entry e = new Entry();
         e.pkg = ri.activityInfo.packageName;
         e.label = String.valueOf(ri.loadLabel(pm));
-        int w = Math.round(380 * S), h = Math.round(214 * S);
+        int w = Math.round(320 * S), h = Math.round(180 * S);
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         Drawable d = null;
@@ -269,15 +280,15 @@ public class MainActivity extends Activity {
         } else {
             c.drawColor(0xFF262629);
             Drawable ic = ri.loadIcon(pm);
-            int is = Math.round(96 * S), l = (w - is) / 2, t = Math.round(28 * S);
+            int is = Math.round(80 * S), l = (w - is) / 2, t = Math.round(24 * S);
             ic.setBounds(l, t, l + is, t + is);
             ic.draw(c);
             Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
             tp.setTypeface(fReg);
-            tp.setTextSize(26 * S);
+            tp.setTextSize(22 * S);
             tp.setColor(0xFFFFFFFF);
             tp.setTextAlign(Paint.Align.CENTER);
-            c.drawText(e.label, w / 2f, h - 30 * S, tp);
+            c.drawText(e.label, w / 2f, h - 22 * S, tp);
         }
         e.banner = b;
         e.color = sampleColor(b);
@@ -293,7 +304,7 @@ public class MainActivity extends Activity {
         Entry e = new Entry();
         e.pkg = MIRACAST_PKG;
         e.label = "Miracast";
-        int w = Math.round(380 * S), h = Math.round(214 * S);
+        int w = Math.round(320 * S), h = Math.round(180 * S);
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         Paint bg = new Paint();
@@ -301,10 +312,10 @@ public class MainActivity extends Activity {
         c.drawRect(0, 0, w, h, bg);
         Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
         tp.setTypeface(fReg);
-        tp.setTextSize(48 * S);
+        tp.setTextSize(40 * S);
         tp.setColor(0xFFFFFFFF);
         tp.setTextAlign(Paint.Align.CENTER);
-        c.drawText("Miracast", w / 2f, h / 2f + 16 * S, tp);
+        c.drawText("Miracast", w / 2f, h / 2f + 14 * S, tp);
         e.banner = b;
         e.color = 0xFF4F7BD8;
         e.intent = new Intent(Intent.ACTION_MAIN)
@@ -414,12 +425,13 @@ public class MainActivity extends Activity {
         for (ResolveInfo ri : rest) gridEntries.add(makeEntry(pm, ri, true));
 
         // --- geometry
+        dockW = 208 * S;
         int rows = (gridEntries.size() + COLS - 1) / COLS;
-        float tileW = 380 * S, tileH = 214 * S, gapX = 48 * S;
-        gridPitch = tileH + 106 * S;
+        float tileW = dockW, tileH = dockW * 9f / 16f, gapX = 48 * S;
+        gridPitch = tileH + 100 * S;
         gridTop = 1110 * S;
         float contentH = gridTop + rows * gridPitch + 400 * S;
-        float bandX = 64 * S, bandY = 858 * S, bandW = 1792 * S, bandH = 174 * S;
+        float bandX = 64 * S, bandY = 844 * S, bandW = 1792 * S, bandH = 196 * S;
 
         // --- wallpaper (optional)
         Bitmap wp = loadWallpaper();
@@ -445,14 +457,17 @@ public class MainActivity extends Activity {
         content.addView(clockView, lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 90 * S, 110 * S));
         dateView = text("", fLight, 34 * S, 0xA6FFFFFF);
         content.addView(dateView, lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 98 * S, 300 * S));
+        weatherView = new WeatherView(this, fLight, S, CITY);
+        content.addView(weatherView, lp(760 * S, 64 * S, 94 * S, 358 * S));
 
         dockLabel = text("", fLight, 76 * S, 0xFFFFFFFF);
         content.addView(dockLabel, lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 98 * S, bandY - 150 * S));
 
         View band = new View(this);
         GradientDrawable gd = new GradientDrawable();
-        gd.setColor(0xFF19191C);
+        gd.setColor(0x802A2A2E);
         gd.setCornerRadius(44 * S);
+        gd.setStroke(Math.round(1.5f * S), 0x26FFFFFF);
         band.setBackground(gd);
         content.addView(band, lp(bandW, bandH, bandX, bandY));
 
@@ -460,9 +475,9 @@ public class MainActivity extends Activity {
         int n = dockEntries.size();
         if (n > 0) {
             float inner = bandW - 72 * S;
-            float tw = Math.min(224 * S, (inner - (n - 1) * 22 * S) / n);
+            float tw = Math.min(dockW, (inner - (n - 1) * 30 * S) / n);
             float th = tw * 9f / 16f;
-            float gap = n > 1 ? Math.min(40 * S, (inner - n * tw) / (n - 1)) : 0;
+            float gap = n > 1 ? Math.min(60 * S, (inner - n * tw) / (n - 1)) : 0;
             float total = n * tw + (n - 1) * gap;
             float x0 = bandX + (bandW - total) / 2f, y0 = bandY + (bandH - th) / 2f;
             for (int i = 0; i < n; i++) {
@@ -472,12 +487,12 @@ public class MainActivity extends Activity {
                 it.key = "dock:" + e.pkg;
                 it.label = e.label;
                 it.color = e.color;
-                it.scale = 1.14f;
+                it.scale = 1.30f;
                 it.pad = 9 * S;
-                it.radius = 16 * S;
+                it.radius = 14 * S;
                 float x = x0 + i * (tw + gap);
                 it.base.set(x, y0, x + tw, y0 + th);
-                TileView tv = new TileView(this, e.banner, tw, th, 16 * S, e.label, false, fLight, 0, 1.14f);
+                TileView tv = new TileView(this, e.banner, tw, th, 14 * S, e.label, false, fLight, 0, 1.30f);
                 content.addView(tv, lp(tw, th, x, y0));
                 it.view = tv;
                 final Intent intent = e.intent;
@@ -497,14 +512,14 @@ public class MainActivity extends Activity {
                 it.kind = KIND_GRID;
                 it.key = "grid:" + e.pkg;
                 it.label = e.label;
-                it.scale = 1.08f;
-                it.pad = 10 * S;
-                it.radius = 20 * S;
+                it.scale = 1.12f;
+                it.pad = 8 * S;
+                it.radius = 14 * S;
                 float totalW = COLS * tileW + (COLS - 1) * gapX;
                 float x = (1920 * S - totalW) / 2f + c * (tileW + gapX);
                 float y = gridTop + r * gridPitch;
                 it.base.set(x, y, x + tileW, y + tileH);
-                TileView tv = new TileView(this, e.banner, tileW, tileH, 20 * S, e.label, true, fLight, 30 * S, 1.08f);
+                TileView tv = new TileView(this, e.banner, tileW, tileH, 14 * S, e.label, true, fLight, 26 * S, 1.12f);
                 content.addView(tv, lp(tileW, tileH + 72 * S, x, y));
                 it.view = tv;
                 final Intent intent = e.intent;
@@ -522,16 +537,16 @@ public class MainActivity extends Activity {
         root.addView(topShade, lp(1920 * S, 250 * S, 0, 0));
 
         // --- top bar pills
-        float ph = 64 * S;
-        pillInputs = new PillView(this, fLight, 28 * S, 30 * S, ph, 420 * S, 1.5f * S);
-        pillInputs.setText("Girişler");
-        pillWifi = new PillView(this, fLight, 28 * S, 30 * S, ph, 420 * S, 1.5f * S);
-        pillWifi.setText("Wi-Fi");
-        pillSettings = new PillView(this, fLight, 28 * S, 30 * S, ph, 420 * S, 1.5f * S);
-        pillSettings.setText("Ayarlar");
-        root.addView(pillInputs, lp(100, ph, 0, 64 * S));
-        root.addView(pillWifi, lp(100, ph, 0, 64 * S));
-        root.addView(pillSettings, lp(100, ph, 0, 64 * S));
+        float ph = 72 * S;
+        pillInputs = new PillView(this, ph, 1.5f * S);
+        pillInputs.setType(Icons.INPUTS);
+        pillWifi = new PillView(this, ph, 1.5f * S);
+        pillWifi.setType(Icons.WIFI);
+        pillSettings = new PillView(this, ph, 1.5f * S);
+        pillSettings.setType(Icons.GEAR);
+        root.addView(pillInputs, lp(100, ph, 0, 60 * S));
+        root.addView(pillWifi, lp(100, ph, 0, 60 * S));
+        root.addView(pillSettings, lp(100, ph, 0, 60 * S));
         itInputs = pillItem("pill:inputs", pillInputs, this::toggleDropdown);
         itWifi = pillItem("pill:wifi", pillWifi, () -> startSafe(new Intent(Settings.ACTION_WIFI_SETTINGS)));
         itSettings = pillItem("pill:settings", pillSettings, () -> startSafe(new Intent(Settings.ACTION_SETTINGS)));
@@ -549,6 +564,7 @@ public class MainActivity extends Activity {
 
         refreshClock();
         refreshWifi();
+        applyWeather();
 
         // --- initial focus
         curRow = 1;
@@ -570,13 +586,13 @@ public class MainActivity extends Activity {
         it.view = v;
         it.fixed = true;
         it.pad = 6 * S;
-        it.radius = 32 * S;
+        it.radius = 36 * S;
         it.action = action;
         return it;
     }
 
     private void layoutPills() {
-        float right = 1920 * S - 96 * S, gap = 20 * S, y = 64 * S, h = 64 * S;
+        float right = 1920 * S - 96 * S, gap = 20 * S, y = 60 * S, h = 72 * S;
         PillView[] views = {pillSettings, pillWifi, pillInputs};
         Item[] items = {itSettings, itWifi, itInputs};
         for (int i = 0; i < 3; i++) {
@@ -626,31 +642,21 @@ public class MainActivity extends Activity {
     }
 
     @SuppressWarnings("deprecation")
-    private String wifiLabel() {
+    private int netIcon() {
         try {
             ConnectivityManager cm = (ConnectivityManager) getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);
             NetworkInfo ni = cm.getActiveNetworkInfo();
-            if (ni == null || !ni.isConnected()) return "Bağlı değil";
-            if (ni.getType() == ConnectivityManager.TYPE_ETHERNET) return "Ethernet";
-            if (ni.getType() == ConnectivityManager.TYPE_WIFI) {
-                WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-                WifiInfo wi = wm.getConnectionInfo();
-                String s = wi == null ? null : wi.getSSID();
-                if (s != null && s.length() > 1 && !s.contains("unknown ssid") && !s.equals("0x")) {
-                    if (s.startsWith("\"") && s.endsWith("\"")) s = s.substring(1, s.length() - 1);
-                    return s;
-                }
-                return "Wi-Fi";
-            }
-            return "Ağ";
+            if (ni == null || !ni.isConnected()) return Icons.NONE;
+            if (ni.getType() == ConnectivityManager.TYPE_ETHERNET) return Icons.ETHERNET;
+            return Icons.WIFI;
         } catch (Exception e) {
-            return "Wi-Fi";
+            return Icons.WIFI;
         }
     }
 
     private void refreshWifi() {
         if (pillWifi == null) return;
-        pillWifi.setText(wifiLabel());
+        pillWifi.setType(netIcon());
         layoutPills();
         if (focused != null && focused.kind == KIND_PILL && !ddOpen) applyFocus(false);
     }
@@ -714,7 +720,10 @@ public class MainActivity extends Activity {
         if (it == null) return;
         if (focused != null && focused != it && focused.view instanceof TileView) ((TileView) focused.view).setFocused(false);
         focused = it;
-        if (it.view instanceof TileView) ((TileView) it.view).setFocused(true);
+        if (it.view instanceof TileView) {
+            it.view.bringToFront();
+            ((TileView) it.view).setFocused(true);
+        }
         if (it.kind == KIND_DOCK && it != lastDock) showDock(it, animate);
         float target = scrollFor(curRow);
         setScroll(target, animate);
@@ -865,6 +874,50 @@ public class MainActivity extends Activity {
         float top = p.topMargin + dropdown.rowTop(ddIndex);
         RectF r = new RectF(p.leftMargin + 8 * S, top, p.leftMargin + p.width - 8 * S, top + dropdown.rowH);
         moveGlass(r, 20 * S, animate);
+    }
+
+    // ------------------------------------------------------------------ weather
+
+    private void applyWeather() {
+        if (weatherView == null) return;
+        boolean has = prefs.contains("w_time");
+        weatherView.set(has, prefs.getFloat("w_temp", 0f), prefs.getInt("w_code", 3), prefs.getBoolean("w_day", true));
+    }
+
+    /** One request on start / when returning home, at most every 30 minutes. No timer, no polling. */
+    private void fetchWeather(boolean force) {
+        long last = prefs.getLong("w_time", 0);
+        if (!force && System.currentTimeMillis() - last < 30 * 60 * 1000L) return;
+        if (fetching) return;
+        fetching = true;
+        new Thread(() -> {
+            HttpURLConnection con = null;
+            try {
+                URL u = new URL("https://api.open-meteo.com/v1/forecast?latitude=" + LAT + "&longitude=" + LON
+                        + "&current=temperature_2m,weather_code,is_day&timezone=auto");
+                con = (HttpURLConnection) u.openConnection();
+                con.setConnectTimeout(8000);
+                con.setReadTimeout(8000);
+                InputStream in = con.getInputStream();
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                byte[] buf = new byte[2048];
+                int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                in.close();
+                JSONObject cur = new JSONObject(bo.toString("UTF-8")).getJSONObject("current");
+                prefs.edit()
+                        .putFloat("w_temp", (float) cur.getDouble("temperature_2m"))
+                        .putInt("w_code", cur.getInt("weather_code"))
+                        .putBoolean("w_day", cur.getInt("is_day") == 1)
+                        .putLong("w_time", System.currentTimeMillis())
+                        .apply();
+                runOnUiThread(this::applyWeather);
+            } catch (Exception ignored) {
+            } finally {
+                fetching = false;
+                if (con != null) con.disconnect();
+            }
+        }).start();
     }
 
     // ------------------------------------------------------------------ keys & launching

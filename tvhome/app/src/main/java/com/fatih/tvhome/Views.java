@@ -85,37 +85,31 @@ final class TileView extends View {
     }
 }
 
-/** Frosted (translucent, no blur) pill button for the top bar. */
+/** Frosted (translucent, no blur) round icon button for the top bar. */
 final class PillView extends View {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-    private final float padX, h, maxW;
-    private String text = "";
-    private CharSequence shown = "";
+    private final Paint icon = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final float h;
+    private int type = Icons.INPUTS;
 
-    PillView(Context c, Typeface tf, float textSize, float padX, float h, float maxW, float strokeW) {
+    PillView(Context c, float h, float strokeW) {
         super(c);
-        this.padX = padX;
         this.h = h;
-        this.maxW = maxW;
         fill.setColor(0x2EFFFFFF);
         stroke.setColor(0x40FFFFFF);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(strokeW);
-        tp.setTypeface(tf);
-        tp.setTextSize(textSize);
-        tp.setColor(0xF2FFFFFF);
     }
 
-    void setText(String t) {
-        text = t == null ? "" : t;
-        shown = TextUtils.ellipsize(text, tp, maxW - 2 * padX, TextUtils.TruncateAt.END);
+    void setType(int t) {
+        if (type == t) return;
+        type = t;
         invalidate();
     }
 
     float desiredWidth() {
-        return tp.measureText(shown, 0, shown.length()) + 2 * padX;
+        return h;
     }
 
     @Override
@@ -123,10 +117,7 @@ final class PillView extends View {
         float w = getWidth(), hh = getHeight();
         c.drawRoundRect(0, 0, w, hh, hh / 2f, hh / 2f, fill);
         c.drawRoundRect(0, 0, w, hh, hh / 2f, hh / 2f, stroke);
-        Paint.FontMetrics fm = tp.getFontMetrics();
-        float y = hh / 2f - (fm.ascent + fm.descent) / 2f;
-        tp.setTextAlign(Paint.Align.CENTER);
-        c.drawText(shown, 0, shown.length(), w / 2f, y, tp);
+        Icons.ui(c, icon, type, w / 2f, hh / 2f, hh * 0.3f);
     }
 }
 
