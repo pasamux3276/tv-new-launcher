@@ -24,6 +24,8 @@ import java.util.List;
 /** An app banner with rounded corners. Scales up and shows its name when focused. */
 final class TileView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint base = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final float rw, rh, radius, labelSize, focusScale;
     private final String label;
@@ -45,6 +47,11 @@ final class TileView extends View {
         m.setScale(rw / bmp.getWidth(), rh / bmp.getHeight());
         sh.setLocalMatrix(m);
         paint.setShader(sh);
+        // colourless glass base: the wallpaper shows through, the logo keeps its own colours
+        base.setShader(new LinearGradient(0, 0, 0, rh, 0x47FFFFFF, 0x1AFFFFFF, Shader.TileMode.CLAMP));
+        edge.setStyle(Paint.Style.STROKE);
+        edge.setColor(0x59FFFFFF);
+        edge.setStrokeWidth(Math.max(1f, rw * 0.007f));
         textPaint.setTypeface(tf);
         textPaint.setTextSize(labelSize);
         textPaint.setColor(Color.WHITE);
@@ -76,7 +83,9 @@ final class TileView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
+        c.drawRoundRect(0, 0, rw, rh, radius, radius, base);
         c.drawRoundRect(0, 0, rw, rh, radius, radius, paint);
+        c.drawRoundRect(0.5f, 0.5f, rw - 0.5f, rh - 0.5f, radius, radius, edge);
         if (showLabel && labelAlpha > 0.01f) {
             textPaint.setAlpha((int) (255 * labelAlpha));
             CharSequence t = TextUtils.ellipsize(label, textPaint, rw * 1.05f, TextUtils.TruncateAt.END);
@@ -96,10 +105,15 @@ final class PillView extends View {
     PillView(Context c, float h, float strokeW) {
         super(c);
         this.h = h;
-        fill.setColor(0x2EFFFFFF);
-        stroke.setColor(0x40FFFFFF);
+        stroke.setColor(0x66FFFFFF);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(strokeW);
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int hh, int ow, int oh) {
+        // no solid base colour: just a faint glass sheen so the wallpaper shows through
+        fill.setShader(new LinearGradient(0, 0, 0, hh, 0x2EFFFFFF, 0x08FFFFFF, Shader.TileMode.CLAMP));
     }
 
     void setType(int t) {

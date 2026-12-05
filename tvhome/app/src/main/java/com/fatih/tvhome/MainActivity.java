@@ -106,6 +106,7 @@ public class MainActivity extends Activity {
     private WeatherView weatherView;
     private float dockW;
     private volatile boolean fetching;
+    private Set<String> solid = new HashSet<>();
     private Item itInputs, itWifi, itSettings;
 
     private final List<Item> pills = new ArrayList<>();
@@ -246,20 +247,28 @@ public class MainActivity extends Activity {
         return out;
     }
 
+    /** Wallpaper: a pushed wallpaper.jpg wins, otherwise the one bundled in assets, otherwise black. */
     private Bitmap loadWallpaper() {
         try {
             File dir = getExternalFilesDir(null);
             File f = dir == null ? null : new File(dir, "wallpaper.jpg");
-            if (f == null || !f.exists()) return null;
             BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inJustDecodeBounds = true;
-            BitmapFactory.decodeFile(f.getPath(), o);
-            int sample = 1;
-            while (o.outWidth / (sample * 2) >= 1920) sample *= 2;
-            o = new BitmapFactory.Options();
-            o.inSampleSize = sample;
             o.inPreferredConfig = Bitmap.Config.RGB_565;
-            return BitmapFactory.decodeFile(f.getPath(), o);
+            if (f != null && f.exists()) {
+                o.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(f.getPath(), o);
+                int sample = 1;
+                while (o.outWidth / (sample * 2) >= 1920) sample *= 2;
+                o.inJustDecodeBounds = false;
+                o.inSampleSize = sample;
+                return BitmapFactory.decodeFile(f.getPath(), o);
+            }
+            InputStream in = getAssets().open("wallpaper.jpg");
+            try {
+                return BitmapFactory.decodeStream(in, null, o);
+            } finally {
+                in.close();
+            }
         } catch (Throwable t) {
             return null;
         }
@@ -278,7 +287,6 @@ public class MainActivity extends Activity {
             d.setBounds(0, 0, w, h);
             d.draw(c);
         } else {
-            c.drawColor(0xFF262629);
             Drawable ic = ri.loadIcon(pm);
             int is = Math.round(80 * S), l = (w - is) / 2, t = Math.round(24 * S);
             ic.setBounds(l, t, l + is, t + is);
@@ -290,8 +298,15 @@ public class MainActivity extends Activity {
             tp.setTextAlign(Paint.Align.CENTER);
             c.drawText(e.label, w / 2f, h - 22 * S, tp);
         }
-        e.banner = b;
         e.color = sampleColor(b);
+        if (d != null && !solid.contains(e.pkg)) {
+            Bitmap glassy = stripBackground(b);
+            if (glassy != b) {
+                b.recycle();
+                b = glassy;
+            }
+        }
+        e.banner = b;
         Intent in = new Intent(Intent.ACTION_MAIN)
                 .addCategory(leanback ? "android.intent.category.LEANBACK_LAUNCHER" : Intent.CATEGORY_LAUNCHER)
                 .setComponent(new ComponentName(e.pkg, ri.activityInfo.name))
@@ -307,9 +322,6 @@ public class MainActivity extends Activity {
         int w = Math.round(400 * S), h = Math.round(225 * S);
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
-        Paint bg = new Paint();
-        bg.setShader(new LinearGradient(0, 0, w, h, 0xFF2A3F63, 0xFF14203A, Shader.TileMode.CLAMP));
-        c.drawRect(0, 0, w, h, bg);
         Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
         tp.setTypeface(fReg);
         tp.setTextSize(40 * S);
@@ -323,6 +335,91 @@ public class MainActivity extends Activity {
                 .setComponent(new ComponentName(MIRACAST_PKG, MIRACAST_PKG + ".BoxActivity"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         return e;
+    }
+
+    private static void addC(float[] acc, int c, float w) {
+        acc[0] += Color.red(c) * w;
+        acc[1] += Color.green(c) * w;
+        acc[2] += Color.blue(c) * w;
+    }
+
+    private static float edist(float[] a, float[] p, float[] q, float t) {
+        float s = 0;
+        for (int i = 0; i < 3; i++) {
+            float d = a[i] - (p[i] + (q[i] - p[i]) * t);
+            s += d * d;
+        }
+        return (float) Math.sqrt(s);
+    }
+
+    private static int clamp255(float v) {
+        return v < 0 ? 0 : (v > 255 ? 255 : Math.round(v));
+    }
+
+    /**
+     * Makes the banner's background colour transparent so the glass tile and wallpaper show through,
+     * while the logo/lettering keeps its own colours. The background is estimated from the banner's
+     * edges (flat colour or a gradient). If the edges do not look like a plain background
+     * (photo banners), the banner is returned unchanged.
+     */
+    private Bitmap stripBackground(Bitmap src) {
+        final int w = src.getWidth(), h = src.getHeight(), m = 3;
+        int[] px = new int[w * h];
+        src.getPixels(px, 0, w, 0, 0, w, h);
+        float[][] L = new float[h][3], R = new float[h][3], T = new float[w][3], B = new float[w][3];
+        float alphaSum = 0;
+        for (int y = 0; y < h; y++) {
+            for (int k = 0; k < m; k++) {
+                int a = px[y * w + k], b = px[y * w + (w - 1 - k)];
+                addC(L[y], a, 1f / m);
+                addC(R[y], b, 1f / m);
+                alphaSum += Color.alpha(a) + Color.alpha(b);
+            }
+        }
+        for (int x = 0; x < w; x++) {
+            for (int k = 0; k < m; k++) {
+                int a = px[k * w + x], b = px[(h - 1 - k) * w + x];
+                addC(T[x], a, 1f / m);
+                addC(B[x], b, 1f / m);
+                alphaSum += Color.alpha(a) + Color.alpha(b);
+            }
+        }
+        if (alphaSum / (2f * m * (h + w)) < 235f) return src;   // edge already transparent
+
+        float err = 0;
+        int cnt = 0;
+        for (int y = 0; y < h; y++) {
+            float fy = y / (float) (h - 1);
+            err += edist(L[y], T[0], B[0], fy) + edist(R[y], T[w - 1], B[w - 1], fy);
+            cnt += 2;
+        }
+        for (int x = 0; x < w; x++) {
+            float fx = x / (float) (w - 1);
+            err += edist(T[x], L[0], R[0], fx) + edist(B[x], L[h - 1], R[h - 1], fx);
+            cnt += 2;
+        }
+        if (err / cnt > 45f) return src;   // edges are not a plain background
+
+        int[] out = new int[w * h];
+        for (int y = 0; y < h; y++) {
+            float fy = y / (float) (h - 1);
+            for (int x = 0; x < w; x++) {
+                float fx = x / (float) (w - 1);
+                int c = px[y * w + x];
+                float r = Color.red(c), g = Color.green(c), b = Color.blue(c);
+                float br = 0.5f * (L[y][0] + (R[y][0] - L[y][0]) * fx) + 0.5f * (T[x][0] + (B[x][0] - T[x][0]) * fy);
+                float bg = 0.5f * (L[y][1] + (R[y][1] - L[y][1]) * fx) + 0.5f * (T[x][1] + (B[x][1] - T[x][1]) * fy);
+                float bb = 0.5f * (L[y][2] + (R[y][2] - L[y][2]) * fx) + 0.5f * (T[x][2] + (B[x][2] - T[x][2]) * fy);
+                float dr = r - br, dg = g - bg, db = b - bb;
+                float d = (float) Math.sqrt(dr * dr + dg * dg + db * db);
+                float a = (d - 34f) / (100f - 34f);
+                if (a <= 0.03f) continue;          // out[] stays 0 = transparent
+                if (a > 1f) a = 1f;
+                // un-mix the background so edges do not keep a coloured halo
+                out[y * w + x] = Color.argb(Math.round(a * 255), clamp255(br + dr / a), clamp255(bg + dg / a), clamp255(bb + db / a));
+            }
+        }
+        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888);
     }
 
     /** Most vivid colour of the banner, used for the ambient glow. */
@@ -382,6 +479,7 @@ public class MainActivity extends Activity {
         if (glowAnim != null) glowAnim.cancel();
 
         PackageManager pm = getPackageManager();
+        solid = new HashSet<>(readLines("solid.txt"));
 
         // --- installed apps
         Map<String, ResolveInfo> leanback = new LinkedHashMap<>();
@@ -439,8 +537,12 @@ public class MainActivity extends Activity {
             ImageView iv = new ImageView(this);
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
             iv.setImageBitmap(wp);
-            iv.setColorFilter(0xB0000000, android.graphics.PorterDuff.Mode.DARKEN);
             root.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            // light scrim so white text stays readable over bright parts of the picture
+            View scrim = new View(this);
+            scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0x66000000, 0x33000000, 0x99000000}));
+            root.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
 
         // --- scrolling content
@@ -464,10 +566,9 @@ public class MainActivity extends Activity {
         content.addView(dockLabel, lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 98 * S, bandY - 150 * S));
 
         View band = new View(this);
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(0x802A2A2E);
+        GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x3DFFFFFF, 0x14FFFFFF});
         gd.setCornerRadius(44 * S);
-        gd.setStroke(Math.round(1.5f * S), 0x26FFFFFF);
+        gd.setStroke(Math.round(1.5f * S), 0x4DFFFFFF);
         band.setBackground(gd);
         content.addView(band, lp(bandW, bandH, bandX, bandY));
 
