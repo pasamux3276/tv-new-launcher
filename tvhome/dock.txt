@@ -1,0 +1,8 @@
+# Dock apps, left to right. One package name per line.
+com.netflix.ninja
+com.nst.iptvsmarterstvbox
+com.google.android.youtube.tv
+com.amazon.amazonvideo.livingroom
+ch.protonvpn.android
+com.disney.disneyplus
+com.apple.atve.androidtv.appletv

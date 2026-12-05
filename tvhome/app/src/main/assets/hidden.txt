@@ -1,0 +1,2 @@
+# Packages hidden from the app grid. One package name per line.
+# This launcher, AT4K and FLauncher are always hidden.
