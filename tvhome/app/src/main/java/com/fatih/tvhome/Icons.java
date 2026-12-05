@@ -19,7 +19,7 @@ final class Icons {
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);
         p.setStrokeWidth(s * 0.18f);
-        p.setColor(0xF2FFFFFF);
+        p.setColor(0xFFFF9F0A);
         switch (type) {
             case WIFI:
                 wifi(c, p, cx, cy, s);

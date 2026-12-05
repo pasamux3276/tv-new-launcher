@@ -69,7 +69,7 @@ import java.util.Set;
 
 public class MainActivity extends Activity {
 
-    private static final int KIND_PILL = 0, KIND_DOCK = 1, KIND_GRID = 2, COLS = 4;
+    private static final int KIND_PILL = 0, KIND_DOCK = 1, KIND_GRID = 2, COLS = 7;
     private static final String MIRACAST_PKG = "com.mediatek.androidbox";
     private static final String LIVETV_PKG = "com.mediatek.wwtv.tvcenter";
     private static final String CITY = "Siegen";
@@ -269,7 +269,7 @@ public class MainActivity extends Activity {
         Entry e = new Entry();
         e.pkg = ri.activityInfo.packageName;
         e.label = String.valueOf(ri.loadLabel(pm));
-        int w = Math.round(320 * S), h = Math.round(180 * S);
+        int w = Math.round(400 * S), h = Math.round(225 * S);
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         Drawable d = null;
@@ -304,7 +304,7 @@ public class MainActivity extends Activity {
         Entry e = new Entry();
         e.pkg = MIRACAST_PKG;
         e.label = "Miracast";
-        int w = Math.round(320 * S), h = Math.round(180 * S);
+        int w = Math.round(400 * S), h = Math.round(225 * S);
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         Paint bg = new Paint();
@@ -431,7 +431,7 @@ public class MainActivity extends Activity {
         gridPitch = tileH + 100 * S;
         gridTop = 1110 * S;
         float contentH = gridTop + rows * gridPitch + 400 * S;
-        float bandX = 64 * S, bandY = 844 * S, bandW = 1792 * S, bandH = 196 * S;
+        float bandX = 64 * S, bandY = 812 * S, bandW = 1792 * S, bandH = 232 * S;
 
         // --- wallpaper (optional)
         Bitmap wp = loadWallpaper();
@@ -487,12 +487,12 @@ public class MainActivity extends Activity {
                 it.key = "dock:" + e.pkg;
                 it.label = e.label;
                 it.color = e.color;
-                it.scale = 1.30f;
+                it.scale = 1.60f;
                 it.pad = 9 * S;
                 it.radius = 14 * S;
                 float x = x0 + i * (tw + gap);
                 it.base.set(x, y0, x + tw, y0 + th);
-                TileView tv = new TileView(this, e.banner, tw, th, 14 * S, e.label, false, fLight, 0, 1.30f);
+                TileView tv = new TileView(this, e.banner, tw, th, 14 * S, e.label, false, fLight, 0, 1.60f);
                 content.addView(tv, lp(tw, th, x, y0));
                 it.view = tv;
                 final Intent intent = e.intent;
@@ -501,7 +501,9 @@ public class MainActivity extends Activity {
             }
         }
 
-        // grid tiles
+        // grid tiles: same columns as the dock, so Up/Down stay in a straight line
+        float gridGap = Math.min(60 * S, (bandW - 72 * S - COLS * tileW) / (COLS - 1));
+        float gridX0 = bandX + (bandW - (COLS * tileW + (COLS - 1) * gridGap)) / 2f;
         for (int r = 0; r < rows; r++) {
             List<Item> row = new ArrayList<>();
             for (int c = 0; c < COLS; c++) {
@@ -515,8 +517,7 @@ public class MainActivity extends Activity {
                 it.scale = 1.12f;
                 it.pad = 8 * S;
                 it.radius = 14 * S;
-                float totalW = COLS * tileW + (COLS - 1) * gapX;
-                float x = (1920 * S - totalW) / 2f + c * (tileW + gapX);
+                float x = gridX0 + c * (tileW + gridGap);
                 float y = gridTop + r * gridPitch;
                 it.base.set(x, y, x + tileW, y + tileH);
                 TileView tv = new TileView(this, e.banner, tileW, tileH, 14 * S, e.label, true, fLight, 26 * S, 1.12f);
