@@ -1,0 +1,4 @@
+# Apps that should keep their original solid banner instead of the glass look.
+# One package name per line. Useful for logos with dark lettering that is hard to read on glass.
+# Example:
+# com.google.android.youtube.tv
